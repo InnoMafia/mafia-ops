@@ -21,6 +21,7 @@ services:
     init: true
     environment:
       DATABASE_URL: postgresql://mafia:local-development-only@db:5432/mafia?sslmode=disable
+      MAFIA_LOCAL_JUDGE_CLUB: local
     depends_on:
       db:
         condition: service_healthy
