@@ -38,7 +38,9 @@ jobs:
           path: src/mafia-web
           persist-credentials: false
       - name: Verify the web contract
-        run: cmp "$API_DIR/gen/openapi/mafia/platform/v1/platform.openapi.json" "$WEB_DIR/contracts/openapi.json"
+        run: |
+          cmp "$API_DIR/gen/openapi/mafia/platform/v1/platform.openapi.json" "$WEB_DIR/contracts/openapi.json"
+          cmp "$API_DIR/gen/openapi/mafia/game/v1/game.openapi.json" "$WEB_DIR/contracts/games.openapi.json"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -53,6 +55,7 @@ jobs:
         run: |
           make grpc-status | jq -e '.status == "ready"'
           curl --noproxy '*' -fsS http://127.0.0.1:8787/api/openapi.json | cmp "$WEB_DIR/contracts/openapi.json" -
+          curl --noproxy '*' -fsS http://127.0.0.1:8787/api/games-openapi.json | cmp "$WEB_DIR/contracts/games.openapi.json" -
       - run: make e2e
       - name: Check readiness during a PostgreSQL outage
         run: |
