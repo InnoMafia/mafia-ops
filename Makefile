@@ -3,13 +3,20 @@ BUF ?= buf
 MAFIA_PORT ?= 8787
 MAFIA_BASE_URL ?= http://127.0.0.1:$(MAFIA_PORT)
 
+MAFIA_WSL ?= $(if $(WSL_DISTRO_NAME),1,0)
+ifeq ($(MAFIA_WSL),1)
+export COMPOSE_FILE ?= compose.yaml:compose.wsl.yaml
+export MAFIA_WEB_PORT ?= $(shell expr $(MAFIA_PORT) + 10000)
+endif
+
 .PHONY: check dev down smoke grpc-status e2e
 
 check:
 	docker compose config --quiet
 
 dev: check
-	docker compose up -d --build --wait --wait-timeout 90
+	@umask 077; test -s .admin-token || openssl rand -hex 24 > .admin-token
+	@MAFIA_ADMIN_TOKEN="$${MAFIA_ADMIN_TOKEN:-$$(cat .admin-token)}" docker compose up -d --build --wait --wait-timeout 90
 	$(MAKE) smoke
 
 down:
