@@ -1,0 +1,17 @@
+services:
+  loopback:
+    image: python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
+    network_mode: host
+    user: "65534:65534"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MAFIA_PORT: ${MAFIA_PORT:-8787}
+      MAFIA_WEB_PORT: ${MAFIA_WEB_PORT:?set the internal Caddy port}
+    volumes:
+      - ./wsl-loopback.py:/loopback.py:ro
+    command: ["python", "-IB", "/loopback.py"]
+    depends_on:
+      web:
+        condition: service_started

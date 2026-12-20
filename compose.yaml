@@ -22,6 +22,8 @@ services:
     environment:
       DATABASE_URL: postgresql://mafia:local-development-only@db:5432/mafia?sslmode=disable
       MAFIA_LOCAL_JUDGE_CLUB: local
+      MAFIA_ADMIN_TOKEN: ${MAFIA_ADMIN_TOKEN:-}
+      MAFIA_SECURE_COOKIES: ${MAFIA_SECURE_COOKIES:-false}
     depends_on:
       db:
         condition: service_healthy
@@ -38,7 +40,7 @@ services:
       GRPC_UPSTREAM: api:9090
       NO_PROXY: api,localhost,127.0.0.1
     ports:
-      - "127.0.0.1:${MAFIA_PORT:-8787}:8080"
+      - "127.0.0.1:${MAFIA_WEB_PORT:-${MAFIA_PORT:-8787}}:8080"
     depends_on:
       api:
         condition: service_started
