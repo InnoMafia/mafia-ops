@@ -1,0 +1,57 @@
+# Standalone deployment behind a TLS reverse proxy on the same host.
+# Requires prebuilt images and an external PostgreSQL instance.
+name: innomafia-production
+
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  api:
+    <<: *runtime
+    image: ${MAFIA_API_REPOSITORY:?set API repository}@sha256:${MAFIA_API_DIGEST:?set API digest without prefix}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set PostgreSQL connection}
+      MAFIA_LOCAL_JUDGE_CLUB: ${MAFIA_LOCAL_JUDGE_CLUB:?set workspace}
+      MAFIA_ADMIN_TOKEN: ${MAFIA_ADMIN_TOKEN:-}
+      MAFIA_SECURE_COOKIES: "true"
+
+  hud:
+    <<: *runtime
+    image: ${MAFIA_HUD_REPOSITORY:?set HUD repository}@sha256:${MAFIA_HUD_DIGEST:?set HUD digest without prefix}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+
+  web:
+    <<: *runtime
+    image: ${MAFIA_WEB_REPOSITORY:?set web repository}@sha256:${MAFIA_WEB_DIGEST:?set web digest without prefix}
+    user: "65532:65532"
+    environment:
+      XDG_DATA_HOME: /tmp/data
+      XDG_CONFIG_HOME: /tmp/config
+      SITE_ADDRESS: ":8080"
+      NO_PROXY: api,localhost,127.0.0.1
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    ports:
+      - "127.0.0.1:${MAFIA_PORT:-8787}:8080"
+    depends_on:
+      hud:
+        condition: service_started
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5

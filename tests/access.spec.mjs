@@ -26,17 +26,26 @@ test('email login, applications and separate tournament roles', async ({
   await page.goto('/register')
   await page.getByLabel('Электронная почта').fill(email)
   await page.getByLabel('Пароль', { exact: true }).fill(password)
-  await page.getByLabel('Ник', { exact: true }).fill('Игрок')
-  await page.getByLabel('Публичный alias').fill(alias)
-  await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
+  await page.getByRole('button', { name: 'Далее' }).click()
+  const nickname = page.getByLabel('Ник', { exact: true })
+  const handle = page.getByLabel('Алиас', { exact: true })
+  await expect(nickname).toHaveAttribute('placeholder', 'Ваш ник')
+  await expect(handle).toHaveAttribute('placeholder', 'username')
+  await nickname.fill('Игрок')
+  await handle.fill('@' + alias.toUpperCase())
+  await expect(handle).toHaveValue(alias)
+  await page.getByRole('button', { name: 'Создать аккаунт' }).click()
   await expect(page).toHaveURL(baseURL + '/players/' + alias)
+  await page.getByRole('button', { name: 'Меню аккаунта' }).click()
   await page.getByRole('button', { name: 'Выйти' }).click()
   await expect(page).toHaveURL(baseURL + '/')
   await page.goto('/login')
   await page.getByLabel('Электронная почта').fill(email.toUpperCase())
   await page.getByLabel('Пароль', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Войти' }).click()
-  await expect(page.getByRole('link', { name: '@' + alias })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Меню аккаунта' }),
+  ).toHaveAttribute('title', '@' + alias)
   await post(manager, 'clubs', { name: 'Тестовый клуб', alias })
   const clubId = Object.keys((await account(manager)).clubs)[0]
   const ids = [(await account(manager)).id]
@@ -81,12 +90,17 @@ test('email login, applications and separate tournament roles', async ({
   const { id } = await post(manager, 'events', event)
   const other = await post(manager, 'events', event)
   const scope = { scope: 'tournament', target: id }
-  await post(operator.request, 'access', { ...scope, action: 'apply' })
-  await post(manager, 'access', {
-    ...scope,
-    action: 'accept',
-    playerId: ids[2],
-  })
+  await post(operator.request, 'access', { ...scope, action: 'apply' }, 400)
+  await post(
+    manager,
+    'access',
+    {
+      ...scope,
+      action: 'accept',
+      playerId: ids[2],
+    },
+    400,
+  )
   await post(manager, 'access', {
     ...scope,
     action: 'grant',
@@ -123,11 +137,20 @@ test('email login, applications and separate tournament roles', async ({
   await consolePage.goto('/judge/' + next.id)
   const nick = consolePage.getByLabel('Ник игрока 1', { exact: true })
   await expect(nick).toHaveValue('Игрок 9')
-  await consolePage.getByRole('button', { name: 'Из прошлой игры' }).click()
-  await consolePage.getByRole('button', { name: 'Перенести' }).click()
-  await expect(nick).toHaveValue('Игрок')
+  // Published seating can only be changed through tournament management.
+  for (const name of ['Из прошлой игры', 'Перемешать'])
+    await expect(consolePage.getByRole('button', { name })).toHaveCount(0)
+  await post(
+    judge.request,
+    'games/' + next.id + '/commands',
+    {
+      revision: next.revision,
+      command: { type: 'copySeating', confirmed: true },
+    },
+    403,
+  )
   await consolePage.reload()
-  await expect(nick).toHaveValue('Игрок')
+  await expect(nick).toHaveValue('Игрок 9')
   await post(judge.request, 'studio', { eventId: id, action: 'read' }, 403)
   await post(
     operator.request,
@@ -138,9 +161,13 @@ test('email login, applications and separate tournament roles', async ({
   const studio = await operator.newPage()
   await studio.goto('/tournaments/' + id + '/operator')
   await expect(studio.getByText('HUD скрыт')).toBeVisible()
-  await expect(studio.locator('.studio-screen article')).toHaveCount(10)
+  await expect(
+    studio.frameLocator('iframe[title="Предпросмотр HUD"]').locator('article'),
+  ).toHaveCount(10)
   await studio.getByRole('button', { name: 'В эфир' }).click()
-  await expect(studio.locator('.studio-screen article')).toHaveCount(20)
+  await expect(
+    studio.frameLocator('iframe[title="Эфир HUD"]').locator('article'),
+  ).toHaveCount(10)
   const url = await studio.getByLabel('Адрес OBS').inputValue()
   const obs = await guest.newPage()
   await obs.goto(url)
@@ -154,6 +181,132 @@ test('email login, applications and separate tournament roles', async ({
     'place',
     'status',
   ])
+  // A separate physical table must not replace the programme feed.
+  const table = { eventId: id, channel: 1, gameId: game.id }
+  const submit = (action, scene, settings, code = 200) =>
+    post(
+      operator.request,
+      'studio',
+      { ...table, action, scene, settings },
+      code,
+    )
+  await post(
+    operator.request,
+    'games/' + game.id + '/clock',
+    { speaker: 1, remainingMs: 60000, running: true },
+    403,
+  )
+  await post(judge.request, 'games/' + game.id + '/clock', {
+    speaker: 1,
+    remainingMs: 60000,
+    running: true,
+  })
+  await submit('take', 'victory', undefined, 400)
+  await post(
+    operator.request,
+    'studio',
+    { ...table, channel: 2, action: 'take', scene: 'table' },
+    400,
+  )
+  const hall = (await submit('take', 'table')).data
+  expect(hall.token).not.toBe(token)
+  expect(hall.clock.speaker).toBe(1)
+  let revision = game.revision
+  const send = async (command) => {
+    const updated = await post(
+      judge.request,
+      'games/' + game.id + '/commands',
+      { revision, command },
+    )
+    revision = updated.game.revision
+  }
+  await send({ type: 'role', role: 'don', id: 2 })
+  await send({ type: 'role', role: 'mafia', id: 4 })
+  await send({ type: 'role', role: 'sheriff', id: 6 })
+  await send({ type: 'foul', delta: 1, id: 3 })
+  await send({ type: 'night', index: 0, field: 'don', id: 6 })
+  await send({ type: 'notes', notes: 'private-notes' })
+  const read = async (token) =>
+    (await post(guest.request, 'broadcast', { token })).data
+  const publicFrame = await read(hall.token)
+  expect(publicFrame.players[1]).not.toHaveProperty('role')
+  expect(publicFrame).not.toHaveProperty('nights')
+  expect(JSON.stringify(publicFrame)).not.toContain('private-notes')
+  await studio.getByLabel('Источник OBS').selectOption('1')
+  await expect(studio.getByLabel('Адрес OBS')).toHaveValue(
+    new RegExp(hall.token + '$'),
+  )
+  await studio.getByRole('button', { name: 'Настройки HUD' }).click()
+  await studio.getByLabel('Режим HUD').selectOption('audience')
+  await studio.getByLabel('Автопереключение').check()
+  await studio.getByRole('button', { name: 'Сохранить настройки' }).click()
+  await expect(studio.getByLabel('Адрес OBS')).not.toHaveValue(
+    new RegExp(hall.token + '$'),
+  )
+  const stream = await studio.getByLabel('Адрес OBS').inputValue()
+  await post(guest.request, 'broadcast', { token: hall.token }, 404)
+  const viewer = await guest.newPage()
+  await viewer.goto(stream)
+  await expect(viewer.locator('.r-don .badge img')).toHaveAttribute(
+    'src',
+    '/hud/don.svg',
+  )
+  await expect(viewer.locator('.nights.on')).toBeVisible()
+  await expect(viewer.locator('.fc.on')).toHaveText('1')
+  await expect(viewer.locator('.spk.on')).toBeVisible()
+  await send({ type: 'outcome', textValue: 'mafia' })
+  await expect(viewer.locator('.sc-win .win span')).toHaveText('ПОБЕДА МАФИИ')
+  await expect(viewer.locator('.winner')).toHaveCount(2)
+  await submit('take', 'result')
+  await expect(viewer.locator('.sc-res .rr:not(.hd)')).toHaveCount(10)
+  await expect(viewer.locator('.rr.hd')).toContainText('Баллы')
+  await expect(viewer.locator('.rr.hd .role')).toHaveText('Роль')
+  await expect(viewer.locator('.rr .role img')).toHaveCount(3)
+  await expect(viewer.locator('.rr .role img[alt="Дон"]')).toHaveCount(1)
+  await expect(viewer.locator('.rr .ch')).toHaveCount(10)
+  await expect(viewer.locator('.rr .ch').first()).toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  )
+  await expect(viewer.locator('.info .g')).toBeHidden()
+  await expect(viewer.locator('.rr .zero').first()).toHaveText('–')
+  await submit('take', 'standings')
+  await expect(viewer.locator('.info .g')).toHaveText('Турнирная таблица')
+  await expect(viewer.locator('.rr .pl')).toHaveCount(10)
+  await submit('take', 'table')
+  await post(judge.request, 'games/' + next.id + '/commands', {
+    revision: next.revision,
+    command: { type: 'role', role: 'mafia', id: 1 },
+  })
+  await expect(viewer.locator('.info .g')).toContainText('Тур 2')
+  await expect(viewer.locator('.tile').first()).toHaveClass(/r-mafia/)
+  await submit('take', 'result')
+  await expect(viewer.locator('.sc-res .wn')).toHaveText('ПОБЕДА МАФИИ')
+  await expect(viewer.locator('.info .g')).toBeHidden()
+  const noPoints = (
+    await submit('settings', 'result', {
+      ...hall.settings,
+      mode: 'audience',
+      points: false,
+    })
+  ).data
+  expect(noPoints.players[0]).not.toHaveProperty('points')
+  await expect(viewer.locator('.rr.hd')).not.toContainText('Баллы')
+  await submit('settings', 'result', { height: -1 }, 400)
+  const cupPath = 'tournaments/' + id
+  const { data: cup } = await post(manager, cupPath, { action: 'read' })
+  await post(manager, cupPath, {
+    action: 'visibility',
+    version: cup.Version,
+    data: { Settings: { Hidden: true } },
+  })
+  await expect(viewer.locator('article')).toHaveCount(0)
+  await submit('take', 'standings', undefined, 400)
+  expect((await read(new URL(stream).hash.slice(1))).scene).toBe('off')
+  await submit('take', 'off')
+  await expect(viewer.locator('article')).toHaveCount(0)
+  expect((await read(token)).scene).toBe('table')
+  await viewer.close()
   await post(manager, 'access', {
     ...scope,
     action: 'revoke',
@@ -162,5 +315,23 @@ test('email login, applications and separate tournament roles', async ({
   })
   await post(guest.request, 'broadcast', { token }, 404)
   await expect(obs.locator('article')).toHaveCount(0)
+  // The configurable permissions screen uses assign/unassign, not legacy roles.
+  const grant = {
+    ...scope,
+    playerId: ids[2],
+    role: 'Оператор',
+    permissions: ['broadcast'],
+  }
+  await post(manager, 'access', { ...grant, action: 'assign' })
+  const channel = await post(operator.request, 'studio', {
+    eventId: id,
+    action: 'read',
+  })
+  const fresh = channel.data.token
+  expect(fresh).toBeTruthy()
+  expect(fresh).not.toBe(token)
+  await post(guest.request, 'broadcast', { token: fresh })
+  await post(manager, 'access', { ...grant, action: 'unassign' })
+  await post(guest.request, 'broadcast', { token: fresh }, 404)
   await Promise.all([judge.close(), operator.close(), guest.close()])
 })
