@@ -32,6 +32,15 @@ services:
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 15s
 
+  hud:
+    build:
+      context: ${HUD_DIR:-../mafia-hud}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+
   web:
     build:
       context: ${WEB_DIR:-../mafia-web}
@@ -42,6 +51,8 @@ services:
     ports:
       - "127.0.0.1:${MAFIA_WEB_PORT:-${MAFIA_PORT:-8787}}:8080"
     depends_on:
+      hud:
+        condition: service_started
       api:
         condition: service_started
 

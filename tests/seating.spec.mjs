@@ -37,7 +37,7 @@ test('home sections and copying only seating within a rating', async ({
   await change(foreign, { type: 'rename', id: 1, name: 'Другой рейтинг' })
   await page.goto('/')
   await expect(
-    page.getByRole('navigation', { name: 'Разделы' }).getByRole('link'),
+    page.getByRole('navigation', { name: 'Навигация' }).getByRole('link'),
   ).toHaveCount(4)
   await expect(
     page.getByRole('link', { name: 'Игры', exact: true }),
@@ -51,6 +51,10 @@ test('home sections and copying only seating within a rating', async ({
   await expect(page.getByLabel('Ник игрока 1', { exact: true })).toHaveValue(
     'Гость',
   )
+  // Overwriting an occupied rating table still requires explicit confirmation.
+  await page.getByRole('button', { name: 'Из прошлой игры' }).click()
+  await page.getByRole('button', { name: 'Перенести' }).click()
+  await expect(page.getByRole('alertdialog')).toBeHidden()
   const current = page.url().split('/').pop()
   const result = await (
     await page.request.get('/api/v1/games/' + current)

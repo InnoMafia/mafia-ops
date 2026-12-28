@@ -41,8 +41,10 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
   ).id
   const clubPath = '/clubs/' + alias
   await page.goto(clubPath)
-  await expect(page.locator('.dir-meta')).toHaveText(alias)
-  await expect(page.getByText('Вы руководитель клуба')).toBeVisible()
+  await expect(
+    page.getByText('@' + alias, { exact: true }).first(),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Администраторы' })).toBeVisible()
   await expect((await other.delete('/api/v1/clubs/' + clubId)).status()).toBe(
     403,
   )
@@ -68,18 +70,22 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
     '/ratings/' + rating,
     '/tournaments/' + tournament,
   ]) {
-    await page.goto(path)
+    await page.goto(path + '/settings')
     await page
-      .locator('.dir-hero input[type=file]')
+      .locator('.identity-image input[type=file]')
       .setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer })
-    const dialog = page.getByRole('dialog', { name: 'Обрезать фото' })
+    const dialog = page.locator('.crop-dialog')
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('Масштаб').press('ArrowRight')
     await dialog.locator('canvas').press('ArrowLeft')
-    await dialog.getByRole('button', { name: 'Сохранить фото' }).click()
+    if (path.startsWith('/tournaments/')) {
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    } else {
+      await dialog.getByRole('button', { name: 'Сохранить фото' }).click()
+    }
     await expect(dialog).not.toBeVisible({ timeout: 18000 })
     await page.reload()
-    const image = page.locator('.dir-hero img')
+    const image = page.locator('.identity-image img')
     await expect(image).toBeVisible()
     await image.evaluate((el) => el.decode())
     expect(
@@ -121,15 +127,21 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
   await join()
   const page2 = await member.newPage()
   await page2.goto(clubPath)
-  page2.once('dialog', (d) => d.accept())
   await page2.getByRole('button', { name: 'Покинуть клуб' }).click()
+  await page2
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Покинуть клуб' })
+    .click()
   await expect(page2.getByText('Вступить в клуб')).toBeVisible()
   expect((await account(other)).clubId).toBe('')
   await join()
   await page.goto(clubPath)
-  await page.getByLabel('Новый руководитель').selectOption(playerId)
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: 'Покинуть клуб' }).click()
+  await page
+    .getByRole('radiogroup', { name: 'Новый руководитель' })
+    .getByRole('radio', { name: new RegExp(alias + '2') })
+    .check()
+  await page.getByRole('button', { name: 'Передать и выйти' }).click()
   await expect(page.getByText('Вступить в клуб')).toBeVisible()
   expect((await user.delete('/api/v1/events/' + rating)).status()).toBe(403)
   for (const [path, label] of [
@@ -137,9 +149,10 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
     ['/tournaments/' + tournament, 'Удалить турнир'],
     [clubPath, 'Удалить клуб'],
   ]) {
-    await page2.goto(path)
+    await page2.goto(path + '/settings')
+    await page2.getByRole('button', { name: /^Удаление / }).click()
     const button = page2
-      .locator('.dir-hero')
+      .locator('.settings-operation')
       .getByRole('button', { name: label })
     await button.click()
     await page2.getByRole('button', { name: 'Отмена' }).click()

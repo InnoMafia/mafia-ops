@@ -14,6 +14,7 @@ jobs:
     env:
       API_DIR: ./src/mafia-api
       WEB_DIR: ./src/mafia-web
+      HUD_DIR: ./src/mafia-hud
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,7 +22,7 @@ jobs:
       - name: Read verified source revisions
         id: revisions
         run: |
-          for key in api web; do
+          for key in api web hud; do
             sha=$(jq -er --arg key "$key" '.[$key] | select(test("^[a-f0-9]{40}$"))' sources.json)
             printf '%s=%s\n' "$key" "$sha" >> "$GITHUB_OUTPUT"
           done
@@ -36,6 +37,12 @@ jobs:
           repository: InnoMafia/mafia-web
           ref: ${{ steps.revisions.outputs.web }}
           path: src/mafia-web
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: InnoMafia/mafia-hud
+          ref: ${{ steps.revisions.outputs.hud }}
+          path: src/mafia-hud
           persist-credentials: false
       - name: Verify the web contract
         run: |
