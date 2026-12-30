@@ -40,6 +40,38 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
     await post(user, 'events', { ...config, kind: 'tournaments' })
   ).id
   const clubPath = '/clubs/' + alias
+  const desktop = page.viewportSize()
+  await page.setViewportSize({ width: 375, height: 812 })
+  for (const [section, name] of [
+    ['ratings', 'Создать рейтинг'],
+    ['tournaments', 'Создать турнир'],
+  ]) {
+    await page.goto(clubPath + '/' + section)
+    const heading = page.locator('.catalog-heading')
+    const create = heading.getByRole('button', { name, exact: true })
+    await expect(create).toBeVisible()
+    await expect(heading.locator('.heading-count')).toHaveText('1')
+    await page.evaluate(() => document.fonts.ready)
+    const aligned = await heading.evaluate((el) => {
+      const center = (node) => {
+        const { y, height } = node.getBoundingClientRect()
+        return y + height / 2
+      }
+      const label = el.querySelector('h2 > span:first-child')
+      const count = el.querySelector('.heading-count')
+      return Math.abs(center(label) - center(count)) < 1
+    })
+    expect(aligned).toBe(true)
+    expect(
+      await create.evaluate(
+        (button) => button.scrollWidth <= button.clientWidth,
+      ),
+    ).toBe(true)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(375)
+  }
+  await page.setViewportSize(desktop)
   await page.goto(clubPath)
   await expect(
     page.getByText('@' + alias, { exact: true }).first(),
@@ -126,6 +158,31 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
   }
   await join()
   const page2 = await member.newPage()
+  const treasuryPath = clubPath + '/treasury'
+  await page.goto(treasuryPath)
+  await expect(page.locator('.club-offer h3')).toHaveText([
+    'Аметист',
+    'Лунная ночь',
+    'Ар-деко',
+  ])
+  await expect(page.locator('.club-offer .club-art')).toHaveCount(3)
+  await expect(
+    page.locator('.club-offer .club-art :is(image, img, text)'),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Купить Аметист' }),
+  ).toBeDisabled()
+  await expect(page.locator('.profile-id .club-art')).toHaveCount(0)
+  const stylePath = '/api/v1/clubs/' + clubId + '/style'
+  const purchase = { data: { style: 'monogram', confirmedPrice: 500 } }
+  expect((await user.post(stylePath, purchase)).ok()).toBe(false)
+  expect((await other.post(stylePath, purchase)).status()).toBe(403)
+  await page2.goto(treasuryPath)
+  await expect(page2.locator('.club-offer')).toHaveCount(3)
+  await expect(
+    page2.getByRole('button', { name: 'Купить Аметист' }),
+  ).toHaveCount(0)
+  await page.goto(clubPath)
   await page2.goto(clubPath)
   await page2.getByRole('button', { name: 'Покинуть клуб' }).click()
   await page2
