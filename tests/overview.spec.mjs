@@ -27,6 +27,21 @@ test('compact overviews, hints and returning to a club after login', async ({
   await post('auth', { action: 'register', ...user })
   const profile = '/players/' + alias
   await page.goto(profile)
+  const plain = async (selector) => {
+    const panel = page.locator(selector)
+    await expect(panel).toBeVisible()
+    await expect(panel).toHaveCSS('background-image', 'none')
+    expect(
+      await panel.evaluate(
+        (el) => getComputedStyle(el, '::before').backgroundImage,
+      ),
+    ).toBe('none')
+  }
+  await plain('.profile-id')
+  await plain('.profile-id .player-cover')
+  await expect(page.locator('.profile-id .elo-card')).toBeVisible()
+  await expect(page.locator('.profile-id')).toHaveCSS('align-items', 'stretch')
+  await hint('Как считается Elo')
   const rates = page.locator('.role-gauge b')
   await expect(rates).toHaveText(['0%', '0%', '0%', '0%'])
   await expect(page.locator('.role-gauge circle')).toHaveCount(4)
@@ -43,7 +58,15 @@ test('compact overviews, hints and returning to a club after login', async ({
   await expect(message).toBeVisible()
   await input.fill('@' + alias.toUpperCase())
   await expect(input).toHaveValue(alias)
-  await post('clubs', { alias, name: 'Клуб', city: 'Пермь' })
+  await page.goto('/clubs')
+  await expect(page.getByRole('heading', { name: 'Ваш клуб' })).toHaveCount(0)
+  await post('clubs', {
+    alias,
+    name: 'Клуб',
+    city: 'Пермь',
+    address: 'ул. Ленина, 10',
+    description: 'Одна\nДве\nТри\nЧетыре',
+  })
   const { data } = await (await page.request.get('/api/v1/account')).json()
   const event = {
     clubId: data.clubId,
@@ -54,6 +77,24 @@ test('compact overviews, hints and returning to a club after login', async ({
   const rating = await post('events', { ...event, kind: 'ratings' })
   const url = '/ratings/' + rating.id
   const club = '/clubs/' + alias
+  await page.goto(club + '/settings')
+  await expect(page.getByRole('button', { name: 'Контакты' })).toHaveCount(0)
+  await expect(page.getByLabel('Описание')).toBeVisible()
+  await expect(page.getByLabel('Адрес')).toHaveValue('ул. Ленина, 10')
+  await page.getByLabel('Telegram').fill('https://t.me/example')
+  await page.getByLabel('ВКонтакте').fill('https://vk.com/example')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await page.waitForURL('**' + club)
+  await expect(page.locator('.club-social a')).toHaveCount(2)
+  await plain('.profile-id')
+  for (const path of ['/', '/clubs']) {
+    await page.goto(path)
+    await plain('.home-club')
+    if (path === '/clubs')
+      await expect(
+        page.getByRole('heading', { name: 'Ваш клуб' }),
+      ).toBeVisible()
+  }
   for (const path of ['/clubs', '/ratings', '/tournaments', url + '/games']) {
     await page.goto(path)
     await expect(page.getByRole('searchbox')).toHaveAttribute(
@@ -82,6 +123,11 @@ test('compact overviews, hints and returning to a club after login', async ({
       .first()
       .click()
     await expect(card).toBeVisible()
+    await expect(card.locator('.player-aliases')).toHaveText(
+      '@' + alias + ' состоит в @' + alias,
+    )
+    await expect(card.locator('.elo-card')).toBeVisible()
+    await plain('.dir-player-card[href="' + profile + '"] .player-cover')
   }
   await page.goto('/ratings')
   await expect(page.locator('a[href="' + url + '"]')).toBeVisible()
@@ -101,7 +147,21 @@ test('compact overviews, hints and returning to a club after login', async ({
     page.getByText(/Компенсация Ci|Баллы × доля побед|Последние игры/),
   ).toHaveCount(0)
   await page.goto(club)
-  await expect(page.locator('.club-meta')).toContainText('1 игрок')
+  const header = page.locator('.profile-id')
+  const count = header.getByRole('img', { name: '1 игрок' })
+  await expect(count).toHaveText('1')
+  await expect(count.locator('svg')).toBeVisible()
+  expect(
+    await count.evaluate((el) => getComputedStyle(el, '::before').content),
+  ).toBe('none')
+  const address = header.getByRole('link', { name: 'Пермь, ул. Ленина, 10' })
+  await expect(address).toHaveAttribute(
+    'href',
+    'https://yandex.ru/maps/?text=' +
+      encodeURIComponent('Пермь, ул. Ленина, 10'),
+  )
+  await header.getByRole('button', { name: 'Ещё' }).click()
+  await header.getByRole('button', { name: 'Свернуть' }).click()
   await expect(page.getByText('Игры клуба')).toHaveCount(0)
   await expect(page.locator('.club-event-counts')).toBeHidden()
   let { game } = await post('games', { eventId: rating.id })
@@ -117,7 +177,6 @@ test('compact overviews, hints and returning to a club after login', async ({
     ).game
   }
   await page.goto(url)
-  await page.getByRole('button', { name: 'Подробнее' }).click()
   await expect(page.getByRole('columnheader', { name: 'Ci' })).toBeVisible()
   await expect(page.getByText('Последние игры')).toHaveCount(0)
   await page.goto(profile)
@@ -129,9 +188,20 @@ test('compact overviews, hints and returning to a club after login', async ({
   await expect(page.locator('.profile-clubs')).toContainText('1 игрок')
   await page.goto(club)
   await expect(page.locator('.club-event-counts svg')).toHaveCount(2)
+  await expect(page.getByText('Игры клуба')).toHaveCount(0)
   await page.goto(url + '/team')
   await hint('Где изменить права')
-  await post('ratings/' + rating.id + '/status', { action: 'finish' })
+  const changeStatus = async (label, next) => {
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: next, exact: true }),
+    ).toBeVisible()
+  }
+  await page.goto(url + '/settings')
+  await changeStatus('Завершить рейтинг', 'Возобновить рейтинг')
+  await changeStatus('Возобновить рейтинг', 'Завершить рейтинг')
+  await changeStatus('Завершить рейтинг', 'Возобновить рейтинг')
   await page.goto('/ratings')
   await page.getByRole('button', { name: 'Архив', exact: true }).click()
   const archived = page.locator('a[href="' + url + '"]')
@@ -160,11 +230,68 @@ test('compact overviews, hints and returning to a club after login', async ({
   await expect(heading.locator('h1')).toHaveText(event.name)
   await expect(heading.locator('.event-mark')).toBeVisible()
   await expect(heading.locator('.club-meta')).toHaveCount(0)
+  await expect(page.locator('.cup-overview')).toContainText('Отбор')
+  await expect(page.locator('.cup-intro')).toHaveCount(0)
+  await page.goto('/tournaments')
+  const freeCard = page.locator('.tournament-card[href="/' + cupPath + '"]')
+  await expect(freeCard).toBeVisible()
+  await expect(freeCard.locator('.tournament-fee')).toHaveCount(0)
+  await page.goto('/' + cupPath + '/settings')
+  const description = 'Сбор в холле.\nНачало в 11 утра.'
+  await page.getByLabel('Описание турнира').fill(description)
+  await expect(page.getByLabel('Регион')).toHaveCount(0)
+  await expect(page.getByLabel('Социальная сеть')).toHaveCount(0)
+  const tournamentPage = 'https://example.com/cup'
+  await page.getByLabel('Страница турнира').fill(tournamentPage)
+  await page.getByLabel('Взнос', { exact: true }).fill('1500')
+  await page.getByLabel('Валюта').fill('RUB')
+  await expect(page.getByRole('button', { name: 'Место и дата' })).toHaveCount(
+    0,
+  )
+  await expect(
+    page.getByRole('button', { name: 'Завершить турнир' }),
+  ).toHaveCount(0)
+  await page.getByLabel('Дата начала').fill('2027-01-31')
+  await page.getByLabel('Дней').fill('2')
+  await page.getByLabel('Город').fill('Пермь')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText('Изменения сохранены')).toBeVisible()
+  await page.goto('/' + cupPath + '/manage')
+  await page.getByRole('button', { name: 'Итоги', exact: true }).click()
+  await changeStatus('Завершить турнир', 'Возобновить турнир')
+  await page.reload()
+  await changeStatus('Возобновить турнир', 'Завершить турнир')
   const guest = await browser.newPage({
     baseURL,
     viewport: { width: 375, height: 812 },
   })
   try {
+    for (const path of ['/tournaments', club, club + '/tournaments']) {
+      await guest.goto(path)
+      const card = guest.locator('.tournament-card[href="/' + cupPath + '"]')
+      await expect(card).toBeVisible()
+      await expect(card.locator('.event-title')).toContainText('Пермь')
+      await expect(card.locator('.tournament-fee')).toHaveText('1 500 ₽')
+      await expect(card.locator('.tournament-facts time')).toHaveAttribute(
+        'datetime',
+        '2027-01-31',
+      )
+      await expect(card.locator('.tournament-counts')).toContainText('1 тур')
+      await expect(card.locator('.club-alias')).toHaveText('@' + alias)
+    }
+    await guest.goto('/' + cupPath)
+    const overview = guest.locator('.cup-overview')
+    await expect(overview.locator('.cup-intro p')).toHaveText(description)
+    await expect(overview).toContainText(/31 января.*1 февраля 2027/)
+    await expect(overview).toContainText('Пермь')
+    await expect(overview).toContainText('1 500 ₽')
+    await expect(
+      overview.getByRole('link', { name: 'Страница турнира' }),
+    ).toHaveAttribute('href', tournamentPage)
+    await expect(overview.getByText('Последние игры')).toHaveCount(0)
+    expect(
+      await guest.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(375)
     await guest.goto(club)
     await guest.getByRole('link', { name: 'Вступить' }).click()
     await guest.getByLabel('Электронная почта').fill(user.email)

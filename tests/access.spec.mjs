@@ -261,7 +261,8 @@ test('email login, applications and separate tournament roles', async ({
   await expect(viewer.locator('.sc-res .rr:not(.hd)')).toHaveCount(10)
   await expect(viewer.locator('.rr.hd')).toContainText('Баллы')
   await expect(viewer.locator('.rr.hd .role')).toHaveText('Роль')
-  await expect(viewer.locator('.rr .role img')).toHaveCount(3)
+  await expect(viewer.locator('.rr .role img')).toHaveCount(10)
+  await expect(viewer.locator('.rr .role img[alt="Мирный"]')).toHaveCount(7)
   await expect(viewer.locator('.rr .role img[alt="Дон"]')).toHaveCount(1)
   await expect(viewer.locator('.rr .ch')).toHaveCount(10)
   await expect(viewer.locator('.rr .ch').first()).toHaveCSS(

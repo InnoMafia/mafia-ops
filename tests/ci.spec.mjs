@@ -21,6 +21,13 @@ test('Ci controls, rating history and tournament settings', async ({
   })
   await post('clubs', { alias, name: 'Клуб' })
   const { data: account } = await get('account')
+  await post('players', {
+    id: account.id,
+    name: 'Игрок',
+    alias,
+    clubId: account.clubId,
+    appearance: { frame: 'ice', background: 'north', nicknameColor: 'mint' },
+  })
   await page.goto('/ratings')
   const create = page.getByRole('button', { name: 'Создать рейтинг' })
   await create.click()
@@ -56,22 +63,36 @@ test('Ci controls, rating history and tournament settings', async ({
   }
   await page.goto('/judge/' + game.id)
   await page.getByRole('link', { name: 'Баллы игроков' }).click()
-  await expect(page.getByRole('columnheader', { name: 'Ci' })).toBeVisible()
-  await expect(page.getByText('+0,05', { exact: true })).toBeVisible()
-  await expect(page.locator('.game-points').first()).toHaveText('1,15')
+  const points = page.locator('.game-points').first()
+  await expect(points).toHaveText('1,15')
+  await expect(page.getByRole('columnheader', { name: 'Ci' })).toHaveCount(0)
+  await points.click()
+  const details = page.locator('.score-details')
+  await expect(details).toContainText('Компенсация Ci')
+  await expect(details.getByText('+0,05', { exact: true })).toBeVisible()
   const result = async () =>
     (await get('directory')).events.find((e) => e.id === rating.id).standings[0]
       .points
   expect(await result()).toBe(1.15)
   await page.goto('/ratings/' + rating.id + '/settings')
-  await page.getByRole('button', { name: 'Подсчёт баллов' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Подсчёт баллов' }),
+  ).toHaveCount(0)
+  await expect(page.locator('input[name=name]')).toBeVisible()
+  await expect(page.getByLabel('Способ подсчёта')).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Завершить рейтинг' }),
+  ).toBeVisible()
   await expect(ci).toBeChecked()
   await ci.uncheck()
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
   await page.waitForURL('**/ratings/' + rating.id)
   expect(await result()).toBe(1.1)
   await page.goto('/games/' + game.id)
-  await expect(page.locator('.game-points').first()).toHaveText('1,1')
+  await expect(points).toHaveText('1,1')
+  await points.click()
+  await expect(details).toContainText('Итого')
+  await expect(details).not.toContainText('Компенсация Ci')
   await expect(page.getByRole('columnheader', { name: 'Ci' })).toHaveCount(0)
   const cup = await post('events', {
     kind: 'tournaments',
@@ -142,9 +163,6 @@ test('Ci controls, rating history and tournament settings', async ({
   await expect(rows.locator('tbody td:first-child')).toHaveText(
     places.map((place) => String(place).padStart(2, '0')),
   )
-  await rows.getByRole('button', { name: 'Как распределяются места' }).click()
-  await expect(page.locator('.info-popup')).toContainText('жребий')
-  await page.keyboard.press('Escape')
   const tournament = async (action, data = {}) => {
     const path = 'tournaments/' + cup.id
     const { data: state } = await post(path, { action: 'read' })
@@ -176,8 +194,22 @@ test('Ci controls, rating history and tournament settings', async ({
     ).game
   }
   await page.goto('/games/' + table.id)
-  await expect(page.getByText('+0,1', { exact: true })).toBeVisible()
-  await expect(page.locator('.game-points').first()).toHaveText('0,2')
+  await expect(points).toHaveText('0,2')
+  await expect(
+    page.locator('.game-results th[scope="row"]').first(),
+  ).toHaveAttribute('data-background', 'north')
+  await expect(page.locator('.game-event-link')).toHaveAttribute(
+    'href',
+    url + '/games',
+  )
+  await expect(page.getByRole('columnheader', { name: 'Ci' })).toHaveCount(0)
+  await points.click()
+  await expect(
+    details
+      .locator('dl > div')
+      .filter({ hasText: 'Компенсация Ci' })
+      .locator('dd'),
+  ).toHaveText('+0,1')
   const standings = (await get('directory')).events.find(
     (e) => e.id === cup.id,
   ).standings
@@ -189,7 +221,26 @@ test('Ci controls, rating history and tournament settings', async ({
     standings.map((row) => row.playerId),
   )
   expect(Results.find((r) => r.PlayerID === account.id).Points).toBe(0.4)
+  await page.goto(url)
+  await expect(page.locator('.cup-overview')).toBeVisible()
+  await expect(page.locator('.cup table')).toHaveCount(0)
+  await expect(page.getByText('Последние игры')).toHaveCount(0)
+  await page.goto(url + '/players')
+  const participant = page.locator(
+    '.dir-player-card[href="/players/' + alias + '"]',
+  )
+  await expect(participant.locator('.player-cover')).toHaveAttribute(
+    'data-background',
+    'north',
+  )
   await page.goto(url + '/results')
+  // Only the best move counts here, without the 0.1 Ci or stage factor 2.
+  const awards = page.getByRole('region', { name: 'Номинации' })
+  for (const award of ['mvp', 'civilian']) {
+    const winner = awards.locator('[data-award=' + award + '] a')
+    await expect(winner).toHaveAttribute('href', '/players/' + alias)
+    await expect(winner.locator('b')).toHaveText('+0,1')
+  }
   await page.getByRole('button', { name: 'Как распределяются места' }).click()
   await expect(page.locator('.info-popup')).toContainText('жребий')
   await page.keyboard.press('Escape')
@@ -199,4 +250,17 @@ test('Ci controls, rating history and tournament settings', async ({
   await expect(
     page.getByRole('columnheader', { name: 'Ci', exact: true }),
   ).toBeVisible()
+  const styledPlayer = page
+    .locator('td.player-strip')
+    .filter({ has: page.locator('a[href="/players/' + alias + '"]') })
+  await expect(styledPlayer).toHaveAttribute('data-background', 'north')
+  await page
+    .getByRole('columnheader', { name: 'Игрок' })
+    .getByRole('button')
+    .click()
+  await expect(styledPlayer).toHaveAttribute('data-background', 'north')
+  await expect(styledPlayer.locator('[data-nick]')).toHaveAttribute(
+    'data-nick',
+    'mint',
+  )
 })

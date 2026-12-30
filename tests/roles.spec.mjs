@@ -85,6 +85,7 @@ test('club and rating judges, external tournament organizer, revocation', async 
   const actions = page.getByRole('button', {
     name: 'Действия · ' + alias + '1',
   })
+  await expect(page.locator('.member-card .elo-card')).toBeVisible()
   await actions.click()
   await page.getByRole('button', { name: 'Назначить администратором' }).click()
   const rights = page.getByRole('dialog', { name: 'Права администратора' })
