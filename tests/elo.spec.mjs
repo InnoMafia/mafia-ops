@@ -127,10 +127,8 @@ test('E2 club verification, scoring, profile, player ordering and replay', async
   await member.goto('/clubs/' + away)
   await member.getByRole('link', { name: 'Казна' }).click()
   await expect(member.locator('.treasury-balance strong')).toHaveText('2')
-  await expect(member.locator('.treasury-game')).toHaveAttribute(
-    'href',
-    '/games/' + game.id,
-  )
+  await expect(member.locator('.treasury-game')).toHaveCount(0)
+  await expect(member.locator('.club-shop .shop-tile')).toHaveCount(10)
   expect(
     await member.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375)
@@ -185,13 +183,20 @@ test('E2 club verification, scoring, profile, player ordering and replay', async
   )
   await expect(page.locator('.elo-history')).toBeVisible()
   await expect(page.locator('.activity-year')).toBeVisible()
+  const playedDay = page.locator('.activity-year [data-level="1"]').last()
+  await playedDay.hover()
+  await expect(playedDay).not.toHaveAttribute('aria-label', /·/)
+  await expect(page.locator('.activity-detail')).toHaveText(/[а-я]+ 1 игра$/u)
   expect(
-    await page.locator('.elo-history, .activity-year').first().getAttribute('class'),
+    await page
+      .locator('.elo-history, .activity-year')
+      .first()
+      .getAttribute('class'),
   ).toContain('elo-history')
   await expect(page.locator('.deck-game .elo-line')).toHaveText('+8 Elo')
   for (let i = 1; i < 9; i++) await play(false)
   await page.reload()
-  await expect(page.getByText('Калибровка · 9 / 10')).toBeVisible()
+  await expect(page.getByText(/^Калибровка.*9\s*\/\s*10$/)).toHaveCount(0)
   const cards = page.locator('.dir-player-card').filter({ hasText: prefix })
   const checkCatalog = async () => {
     await expect(
@@ -241,6 +246,69 @@ test('E2 club verification, scoring, profile, player ordering and replay', async
     background: 'moonlight',
     nicknameColor: 'lagoon',
   })
+  const playerPath = '/players/' + prefix + '1'
+  await member.reload()
+  await expect(member.locator('.look-options button')).toHaveCount(6)
+  await expect(member.getByRole('button', { name: 'Призма' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await member.getByRole('button', { name: 'Сбросить' }).click()
+  await expect(member.locator('.look-banner')).toHaveAttribute(
+    'data-background',
+    'base',
+  )
+  for (const name of ['Лунная гавань', 'Призма', 'Лагуна']) {
+    await member.getByRole('button', { name, exact: true }).click()
+  }
+  await member.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(member.locator('.profile-id')).toHaveAttribute(
+    'data-background',
+    'moonlight',
+  )
+  // The fade must start at the edge of the artwork, even on a very wide profile.
+  const scene = member.locator('.profile-id .player-art')
+  for (const width of [1600, 375]) {
+    await member.setViewportSize({ width, height: 812 })
+    await expect(scene).toBeVisible()
+    const art = await scene.evaluate((el) => {
+      const style = getComputedStyle(el, '::after')
+      const box = el.getBoundingClientRect()
+      return {
+        size: style.backgroundSize,
+        mask: style.maskImage,
+        width: parseFloat(style.width),
+        height: parseFloat(style.height),
+        expected: Math.min(box.width, box.height * 10),
+        expectedHeight: Math.min(box.height, box.width / 2.6),
+        position: style.backgroundPositionX,
+      }
+    })
+    expect(art.size).toBe('cover')
+    expect(art.position).toBe('100%')
+    expect(art.mask).toContain('linear-gradient')
+    expect(Math.abs(art.width - art.expected)).toBeLessThan(1)
+    expect(Math.abs(art.height - art.expectedHeight)).toBeLessThan(1)
+  }
+  await expect(member.locator('.nav-avatar')).toHaveAttribute(
+    'data-frame',
+    'prism',
+  )
+  expect((await winnerShop()).balance).toBe(60)
+  await page.reload()
+  const styled = page.locator('.dir-player-card[href="' + playerPath + '"]')
+  await expect(styled.locator('[data-frame]')).toHaveAttribute(
+    'data-frame',
+    'prism',
+  )
+  await expect(styled.locator('h3 [data-nick]')).toHaveAttribute(
+    'data-nick',
+    'lagoon',
+  )
+  await expect(styled.locator('.player-cover')).toHaveAttribute(
+    'data-background',
+    'moonlight',
+  )
   await post('admin', {
     action: 'exclude',
     target: game.id,
@@ -257,6 +325,202 @@ test('E2 club verification, scoring, profile, player ordering and replay', async
   expect((await person()).elo).toBe(1000)
   expect(await winnerShop()).toMatchObject({ balance: 0, shortfall: 90 })
   await buyFrame()
-  expect((await winnerShop()).items.filter((item) => item.owned)).toHaveLength(3)
+  expect((await winnerShop()).items.filter((item) => item.owned)).toHaveLength(
+    3,
+  )
+  // The storefront and the admin panel must use the same balances.
+  const target = 'player:' + ids[0]
+  for (const action of [
+    'wallets',
+    'walletHistory',
+    'adjustWallet',
+    'configureItem',
+    'createItem',
+    'deleteItem',
+    'restoreItem',
+  ]) {
+    const forbidden = await visitor.request.post('/api/v1/admin', {
+      data: { action, target },
+    })
+    expect(forbidden.status(), action).toBe(403)
+  }
+  const credit = {
+    action: 'adjustWallet',
+    target,
+    reason: 'Премия участнику',
+    value: JSON.stringify({
+      amount: 125,
+      expected: -90,
+      requestId: randomUUID(),
+    }),
+  }
+  await post('admin', credit)
+  await post('admin', credit)
+  expect((await winnerShop()).balance).toBe(35)
+  const debit = (amount, expected) =>
+    page.request.post('/api/v1/admin', {
+      data: {
+        ...credit,
+        value: JSON.stringify({ amount, expected, requestId: randomUUID() }),
+      },
+    })
+  expect((await debit(-36, 35)).ok()).toBe(false)
+  expect((await debit(-20, 36)).ok()).toBe(false)
+  await page.goto('/admin/balances')
+  await page.getByPlaceholder('Поиск').fill(prefix + '1')
+  await page
+    .locator('.store-accounts button')
+    .filter({ has: page.getByText('@' + prefix + '1', { exact: true }) })
+    .click()
+  const adminDialog = page.getByRole('dialog')
+  await expect(adminDialog.getByText('Премия участнику')).toBeVisible()
+  await adminDialog.getByText('Списать', { exact: true }).click()
+  await adminDialog.getByLabel('Сумма в поинтах').fill('12')
+  await adminDialog.getByLabel('Причина').fill('Исправление')
+  await adminDialog.getByRole('button', { name: 'Списать 12' }).click()
+  await expect(adminDialog).toHaveCount(0)
+  expect((await winnerShop()).balance).toBe(23)
+  await post('admin', {
+    ...credit,
+    target: 'club:' + awayClub,
+    value: JSON.stringify({ amount: 41, expected: 0, requestId: randomUUID() }),
+  })
+  expect((await get(awayVault)).balance).toBe(41)
+  await page.goto('/admin/shop')
+  await page.getByRole('button', { name: 'Фоны клубов' }).click()
+  await expect(page.locator('.store-product')).toHaveCount(10)
+  await page.locator('.store-product').filter({ hasText: 'Аметист' }).click()
+  await adminDialog.getByLabel('Название').fill('Клубный аметист')
+  await adminDialog.getByLabel('Цена в поинтах').fill('39')
+  await adminDialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(adminDialog).toHaveCount(0)
+  const style = 'clubs/' + awayClub + '/style'
+  await post(style, { style: 'amethyst', confirmedPrice: 39 })
+  expect((await get(awayVault)).balance).toBe(2)
+  await post('admin', {
+    action: 'configureItem',
+    target: 'club:amethyst',
+    revision: 1,
+    value: JSON.stringify({ setting: { title: 'Аметист', price: 500 } }),
+  })
+  expect((await get(awayVault)).balance).toBe(2)
+  // New items use the same inventory and ownership rules as built-in designs.
+  const banner = await page.locator('.store-image').first().screenshot()
+  const labels = [
+    ['club', 'Фоны клубов', 'Добавить фон', 'Город'],
+    ['background', 'Фоны игроков', 'Добавить фон', 'Северное сияние'],
+    ['nicknameColor', 'Цвета ника', 'Добавить цвет', 'Василёк'],
+    ['frame', 'Рамки', 'Добавить рамку', 'Двойное кольцо'],
+  ]
+  const created = {}
+  for (const [kind, tab, add, title] of labels) {
+    await page.getByRole('button', { name: tab, exact: true }).click()
+    await page.getByRole('button', { name: add, exact: true }).click()
+    await adminDialog.getByLabel('Название').fill(title)
+    await adminDialog.getByLabel('Цена в поинтах').fill('2')
+    if (kind === 'club' || kind === 'background') {
+      await adminDialog.locator('input[type=file]').setInputFiles({
+        name: 'cover.png',
+        mimeType: 'image/png',
+        buffer: banner,
+      })
+    } else {
+      await adminDialog.locator('input[type=color]').fill('#2277dd')
+      if (kind === 'frame')
+        await adminDialog.getByLabel('Вид рамки').selectOption('double')
+    }
+    await adminDialog.getByRole('button', { name: 'Создать' }).click()
+    await expect(adminDialog).toHaveCount(0)
+    await expect(
+      page.locator('.store-product').filter({ hasText: title }),
+    ).toBeVisible()
+    const shop = (await get('account')).data.shop
+    const id = Object.keys(shop).find((id) => shop[id].title === title)
+    expect(id).toMatch(new RegExp('^' + kind + ':custom_'))
+    const key = id.split(':')[1]
+    created[kind] = key
+    if (kind === 'club') {
+      await post(style, { style: key, confirmedPrice: 2 })
+      expect((await get(awayVault)).balance).toBe(0)
+    } else {
+      await post(
+        'shop',
+        { category: kind, key, confirmedPrice: 2 },
+        visitor.request,
+      )
+    }
+  }
+  expect((await winnerShop()).balance).toBe(17)
+  await member.goto(playerPath)
+  await expect(member.locator('.profile-id')).toHaveAttribute(
+    'data-background',
+    created.background,
+  )
+  await expect(member.locator('.nav-avatar')).toHaveAttribute(
+    'data-frame',
+    created.frame,
+  )
+  expect(
+    await member
+      .locator('.nav-avatar')
+      .evaluate((el) => getComputedStyle(el, '::after').borderTopStyle),
+  ).toBe('double')
+  const newFrame = page
+    .locator('.store-product')
+    .filter({ hasText: 'Двойное кольцо' })
+  await newFrame.click()
+  await adminDialog.getByRole('button', { name: 'Удалить товар' }).click()
+  await adminDialog
+    .getByRole('button', { name: 'Удалить', exact: true })
+    .click()
+  await expect(newFrame).toHaveCount(0)
+  expect((await get('shop')).items.some((i) => i.key === created.frame)).toBe(
+    false,
+  )
+  await member.goto(playerPath + '/settings#appearance')
+  await expect(
+    member.getByRole('button', { name: 'Двойное кольцо' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await member.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(member.locator('.profile-id')).toHaveAttribute(
+    'data-background',
+    created.background,
+  )
+  expect((await winnerShop()).balance).toBe(17)
+  await page.getByRole('button', { name: 'Корзина (1)' }).click()
+  await newFrame.click()
+  await adminDialog.getByRole('button', { name: 'Восстановить' }).click()
+  await expect(adminDialog).toHaveCount(0)
+  expect((await get('shop')).items.some((i) => i.key === created.frame)).toBe(
+    true,
+  )
+  await post('admin', {
+    action: 'deleteItem',
+    target: 'frame:mint',
+    revision: 0,
+  })
+  expect(
+    (await get('shop')).items.some(
+      (i) => i.category === 'frame' && i.key === 'mint',
+    ),
+  ).toBe(false)
+  await post('admin', {
+    action: 'restoreItem',
+    target: 'frame:mint',
+    revision: 1,
+  })
+  await post('admin', {
+    action: 'deleteItem',
+    target: 'club:' + created.club,
+    revision: 1,
+  })
+  await page.goto('/clubs/' + away + '/treasury')
+  await page.locator('.club-archive summary').click()
+  await expect(page.locator('.club-archive .shop-tile')).toContainText('Город')
+  await post('admin', {
+    action: 'restoreItem',
+    target: 'club:' + created.club,
+    revision: 2,
+  })
   await visitor.close()
 })

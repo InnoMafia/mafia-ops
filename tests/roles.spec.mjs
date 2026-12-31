@@ -56,7 +56,7 @@ test('club and rating judges, external tournament organizer, revocation', async 
     await dialog.getByRole('button', { name: 'Сохранить права' }).click()
     await expect(dialog).toBeHidden()
     await expect(
-      page.getByRole('button', { name: 'Изменить права · ' + alias + person }),
+      page.getByRole('button', { name: 'Изменить права ' + alias + person }),
     ).toBeVisible()
   }
   await post(
@@ -80,10 +80,10 @@ test('club and rating judges, external tournament organizer, revocation', async 
   expect(historyRequests).toEqual([])
   await page.goto(members)
   await expect(
-    page.getByRole('button', { name: 'Действия · ' + alias + '0' }),
+    page.getByRole('button', { name: 'Действия ' + alias + '0' }),
   ).toHaveCount(0)
   const actions = page.getByRole('button', {
-    name: 'Действия · ' + alias + '1',
+    name: 'Действия ' + alias + '1',
   })
   await expect(page.locator('.member-card .elo-card')).toBeVisible()
   await actions.click()
@@ -214,7 +214,7 @@ test('club and rating judges, external tournament organizer, revocation', async 
   await page.reload()
   page.once('dialog', (dialog) => dialog.accept())
   await page
-    .getByRole('button', { name: 'Снять права · ' + alias + '3' })
+    .getByRole('button', { name: 'Снять права ' + alias + '3' })
     .click()
   await expect(page.getByText('Пока нет назначений')).toBeVisible()
   await post(op, 'events/' + cup + '/rounds', { ...round, round: 2 }, 403)

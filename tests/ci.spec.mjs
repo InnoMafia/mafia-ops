@@ -21,15 +21,10 @@ test('Ci controls, rating history and tournament settings', async ({
   })
   await post('clubs', { alias, name: 'Клуб' })
   const { data: account } = await get('account')
-  await post('players', {
-    id: account.id,
-    name: 'Игрок',
-    alias,
-    clubId: account.clubId,
-    appearance: { frame: 'ice', background: 'north', nicknameColor: 'mint' },
-  })
   await page.goto('/ratings')
   const create = page.getByRole('button', { name: 'Создать рейтинг' })
+  await expect(create).toHaveClass(/app-create/)
+  await expect(create.locator('svg')).toHaveCount(1)
   await create.click()
   const form = page.getByRole('dialog', { name: 'Создать рейтинг' })
   await expect(form.locator('select[name=clubId], [name=minimum]')).toHaveCount(
@@ -114,6 +109,7 @@ test('Ci controls, rating history and tournament settings', async ({
     .toBe(true)
   await page.goto(url + '/settings')
   await expect(ci).toBeChecked()
+  await expect(page.getByLabel('Заморозить таблицу')).toBeVisible()
   const ids = [account.id]
   for (let i = 1; i < 10; i++) {
     const name = alias + i
@@ -159,7 +155,7 @@ test('Ci controls, rating history and tournament settings', async ({
     ids[1],
   ])
   await page.goto('/ratings/' + rating.id)
-  const rows = page.getByRole('table', { name: 'Итоговая таблица' })
+  const rows = page.getByRole('table', { name: 'Таблица' })
   await expect(rows.locator('tbody td:first-child')).toHaveText(
     places.map((place) => String(place).padStart(2, '0')),
   )
@@ -197,7 +193,7 @@ test('Ci controls, rating history and tournament settings', async ({
   await expect(points).toHaveText('0,2')
   await expect(
     page.locator('.game-results th[scope="row"]').first(),
-  ).toHaveAttribute('data-background', 'north')
+  ).toHaveAttribute('data-background', 'base')
   await expect(page.locator('.game-event-link')).toHaveAttribute(
     'href',
     url + '/games',
@@ -231,7 +227,7 @@ test('Ci controls, rating history and tournament settings', async ({
   )
   await expect(participant.locator('.player-cover')).toHaveAttribute(
     'data-background',
-    'north',
+    'base',
   )
   await page.goto(url + '/results')
   // Only the best move counts here, without the 0.1 Ci or stage factor 2.
@@ -241,26 +237,28 @@ test('Ci controls, rating history and tournament settings', async ({
     await expect(winner).toHaveAttribute('href', '/players/' + alias)
     await expect(winner.locator('b')).toHaveText('+0,1')
   }
-  await page.getByRole('button', { name: 'Как распределяются места' }).click()
-  await expect(page.locator('.info-popup')).toContainText('жребий')
-  await page.keyboard.press('Escape')
   await expect(
-    page.locator('.cup .dir-table tbody tr td:first-child'),
-  ).toHaveText(places.map(String))
+    page
+      .getByRole('table', { name: 'Таблица' })
+      .locator('tbody td:first-child'),
+  ).toHaveText(places.map((n) => String(n).padStart(2, '0')))
+  await expect(
+    page.getByRole('columnheader', { name: 'Сумма × WR' }),
+  ).toBeVisible()
   await expect(
     page.getByRole('columnheader', { name: 'Ci', exact: true }),
   ).toBeVisible()
   const styledPlayer = page
-    .locator('td.player-strip')
+    .locator('.rating-standings td.player-strip')
     .filter({ has: page.locator('a[href="/players/' + alias + '"]') })
-  await expect(styledPlayer).toHaveAttribute('data-background', 'north')
+  await expect(styledPlayer).toHaveAttribute('data-background', 'base')
   await page
     .getByRole('columnheader', { name: 'Игрок' })
     .getByRole('button')
     .click()
-  await expect(styledPlayer).toHaveAttribute('data-background', 'north')
+  await expect(styledPlayer).toHaveAttribute('data-background', 'base')
   await expect(styledPlayer.locator('[data-nick]')).toHaveAttribute(
     'data-nick',
-    'mint',
+    'white',
   )
 })

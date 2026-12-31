@@ -140,9 +140,7 @@ test('compact overviews, hints and returning to a club after login', async ({
   await expect(page.locator('input[name=ciEnabled]')).not.toBeChecked()
   await page.goto(url)
   await expect(page.getByText('Пока нет результатов')).toBeVisible()
-  await expect(page.getByText('Итоговая таблица', { exact: true })).toHaveCount(
-    1,
-  )
+  await expect(page.getByText('Таблица', { exact: true })).toHaveCount(1)
   await expect(
     page.getByText(/Компенсация Ci|Баллы × доля побед|Последние игры/),
   ).toHaveCount(0)

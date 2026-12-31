@@ -30,7 +30,11 @@ test('player appearance is public, editable by its owner and independent of othe
   await page.goto('/')
   await button('Меню аккаунта').click()
   await page.getByRole('link', { name: 'Магазин' }).click()
-  await expect(page.locator('.shop-tile')).toHaveCount(9)
+  await expect(page.locator('.shop-tile')).toHaveCount(30)
+  for (const section of ['background', 'frame', 'nicknameColor']) {
+    const group = page.locator('[data-section="' + section + '"]')
+    await expect(group.locator('.shop-price')).toHaveCount(10)
+  }
   await page.getByRole('button', { name: /Аметист/ }).click()
   await expect(button('Купить и применить')).toBeDisabled()
   await expect(page.getByRole('dialog')).toContainText('Не хватает 50')
@@ -44,10 +48,27 @@ test('player appearance is public, editable by its owner and independent of othe
       id: account.id,
       alias,
       name: 'Игрок',
-      appearance: { background: 'amethyst', frame: 'none', nicknameColor: 'white' },
+      appearance: {
+        background: 'amethyst',
+        frame: 'none',
+        nicknameColor: 'white',
+      },
     },
   })
   expect(forged.status()).toBe(403)
+  const oldFree = await page.request.post('/api/v1/players', {
+    data: {
+      id: account.id,
+      alias,
+      name: 'Игрок',
+      appearance: {
+        background: 'chicago',
+        frame: 'ruby',
+        nicknameColor: 'mint',
+      },
+    },
+  })
+  expect(oldFree.status()).toBe(403)
   const image = await page.evaluate(() => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 256
@@ -68,49 +89,19 @@ test('player appearance is public, editable by its owner and independent of othe
   const preview = page.locator('.look-banner')
   await expect(preview).toHaveAttribute('data-background', 'base')
   await expect(preview).toHaveCSS('background-image', 'none')
-  await expect(button('Без фона')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.look-options')).toHaveCount(0)
+  await expect(button('Империя')).toHaveCount(0)
   await expect(preview.locator('strong')).toHaveAttribute('data-nick', 'white')
   await expect(preview.locator('[data-frame]')).toHaveAttribute(
     'data-frame',
     'none',
   )
-  await button('Дон').click()
-  const scene = (panel) =>
-    panel
-      .locator('.player-cover')
-      .evaluate((cover) => getComputedStyle(cover, '::before').backgroundImage)
-  expect(await scene(preview)).not.toBe('none')
-  await expect(preview.locator('.elo-card')).toContainText(/1\s?000\s*Elo/)
-  await expect(page.locator('.look-card')).toBeVisible()
-  await button('Империя').click()
   await expect(preview.locator('img')).toBeVisible()
-  await expect(preview.locator('[data-frame]')).toHaveCSS('overflow', 'visible')
-  await button('Рубин').click()
-  await button('Мятный').click()
-  await expect(preview).toHaveAttribute('data-background', 'chicago')
-  await expect(preview.locator('[data-frame]')).toHaveAttribute(
-    'data-frame',
-    'ruby',
-  )
-  await expect(preview.locator('strong')).toHaveAttribute('data-nick', 'mint')
-  const previewScene = await scene(preview)
-  await button('Профиль').click()
-  await button('Оформление').click()
-  await expect(button('Рубин')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.look-card')).toBeVisible()
   await button('Сохранить').click()
   await expect(page.locator('.profile-id')).toHaveAttribute(
     'data-background',
-    'chicago',
-  )
-  expect(await scene(page.locator('.profile-id'))).toBe(previewScene)
-  await expect(page.locator('.nav-avatar')).toHaveAttribute(
-    'data-frame',
-    'ruby',
-  )
-  await page.reload()
-  await expect(page.locator('.profile-id h1')).toHaveAttribute(
-    'data-nick',
-    'mint',
+    'base',
   )
   const other = await browser.newContext({ baseURL })
   try {
@@ -119,21 +110,21 @@ test('player appearance is public, editable by its owner and independent of othe
     await viewer.goto(path)
     await expect(viewer.locator('.profile-id')).toHaveAttribute(
       'data-background',
-      'chicago',
+      'base',
     )
     await viewer.goto('/players')
     const card = viewer.locator('.dir-player-card[href="' + path + '"]')
     await expect(card.locator('[data-frame]')).toHaveAttribute(
       'data-frame',
-      'ruby',
+      'none',
     )
     await expect(card.locator('h3 [data-nick]')).toHaveAttribute(
       'data-nick',
-      'mint',
+      'white',
     )
     await expect(card.locator('.player-cover')).toHaveAttribute(
       'data-background',
-      'chicago',
+      'base',
     )
     await expect(card.locator('.player-aliases')).toHaveText('@' + alias)
     await expect(card.locator('.elo-card')).toContainText(/1\s?000\s*Elo/)
@@ -142,7 +133,11 @@ test('player appearance is public, editable by its owner and independent of othe
       name: 'Игрок',
       alias,
       clubId: '',
-      appearance: { frame: 'ice', background: 'base', nicknameColor: 'lilac' },
+      appearance: {
+        frame: 'orbit',
+        background: 'base',
+        nicknameColor: 'lilac',
+      },
     }
     expect(
       (await other.request.post('/api/v1/players', { data })).status(),
@@ -157,11 +152,11 @@ test('player appearance is public, editable by its owner and independent of othe
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(path + '/settings')
   await button('Оформление').click()
-  await expect(button('Рубин')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button('Рубин')).toHaveCount(0)
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375)
-  await button('Сбросить').click()
+  await expect(button('Сбросить')).toHaveCount(0)
   await button('Сохранить').click()
   await expect(page.locator('.profile-id')).toHaveAttribute(
     'data-background',
