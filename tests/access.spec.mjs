@@ -306,7 +306,36 @@ test('email login, applications and separate tournament roles', async ({
   expect((await read(new URL(stream).hash.slice(1))).scene).toBe('off')
   await submit('take', 'off')
   await expect(viewer.locator('article')).toHaveCount(0)
-  expect((await read(token)).scene).toBe('table')
+  expect((await read(token)).scene).toBe('off')
+  const spectator = (await post(guest.request, cupPath, { action: 'read' }))
+    .data
+  expect(spectator.Results).toEqual(cup.Results)
+  expect((await judge.request.get('/api/v1/games/' + game.id)).status()).toBe(
+    403,
+  )
+  await post(judge.request, 'games/' + next.id + '/commands', {
+    revision: (
+      await (await judge.request.get('/api/v1/games/' + next.id)).json()
+    ).game.revision,
+    command: { type: 'outcome', textValue: 'civilian' },
+  })
+  const liveCup = (await post(manager, cupPath, { action: 'read' })).data
+  expect(liveCup.Results).not.toEqual(cup.Results)
+  for (const client of [guest.request, judge.request, operator.request]) {
+    expect(
+      (await post(client, cupPath, { action: 'read' })).data.Results,
+    ).toEqual(cup.Results)
+    const feed = await (await client.get('/api/v1/games')).json()
+    expect(feed.games.some((g) => g.eventId === id)).toBe(false)
+  }
+  await post(manager, cupPath, {
+    action: 'visibility',
+    version: liveCup.Version,
+    data: { Settings: { Hidden: false } },
+  })
+  expect(
+    (await post(guest.request, cupPath, { action: 'read' })).data.Results,
+  ).toEqual(liveCup.Results)
   await viewer.close()
   await post(manager, 'access', {
     ...scope,

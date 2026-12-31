@@ -73,6 +73,23 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
   }
   await page.setViewportSize(desktop)
   await page.goto(clubPath)
+  const playerRow = page.locator(
+    '.club-collections .player-strip[href="/players/' + alias + '"]',
+  )
+  await expect(playerRow).toBeVisible()
+  for (const width of [1600, 375]) {
+    await page.setViewportSize({ width, height: 812 })
+    const scene = await playerRow.evaluate((el) => {
+      const style = getComputedStyle(el, '::before')
+      return {
+        size: style.backgroundSize,
+        gap: Math.abs(parseFloat(style.width) - el.clientWidth),
+      }
+    })
+    expect(scene.size).toBe('cover')
+    expect(scene.gap).toBeLessThan(1)
+  }
+  await page.setViewportSize(desktop)
   await expect(
     page.getByText('@' + alias, { exact: true }).first(),
   ).toBeVisible()
@@ -160,27 +177,30 @@ test('club ownership, photos, voting layout, leaving and deleting', async ({
   const page2 = await member.newPage()
   const treasuryPath = clubPath + '/treasury'
   await page.goto(treasuryPath)
-  await expect(page.locator('.club-offer h3')).toHaveText([
-    'Аметист',
-    'Лунная ночь',
-    'Ар-деко',
-  ])
-  await expect(page.locator('.club-offer .club-art')).toHaveCount(3)
+  const offers = page.locator('.club-shop .shop-tile')
+  await expect(offers).toHaveCount(10)
+  await expect(offers.locator('.shop-price')).toHaveCount(10)
+  await expect(page.locator('.treasury-balance strong')).toHaveText('0')
+  await page.getByRole('button', { name: /Аметист/ }).click()
+  await expect(page.locator('.club-sample .club-art')).toHaveAttribute(
+    'data-background',
+    'amethyst',
+  )
   await expect(
-    page.locator('.club-offer .club-art :is(image, img, text)'),
-  ).toHaveCount(0)
-  await expect(
-    page.getByRole('button', { name: 'Купить Аметист' }),
+    page.getByRole('button', { name: 'Купить и применить' }),
   ).toBeDisabled()
+  await page.keyboard.press('Escape')
   await expect(page.locator('.profile-id .club-art')).toHaveCount(0)
   const stylePath = '/api/v1/clubs/' + clubId + '/style'
-  const purchase = { data: { style: 'monogram', confirmedPrice: 500 } }
+  const purchase = { data: { style: 'amethyst', confirmedPrice: 500 } }
   expect((await user.post(stylePath, purchase)).ok()).toBe(false)
   expect((await other.post(stylePath, purchase)).status()).toBe(403)
   await page2.goto(treasuryPath)
-  await expect(page2.locator('.club-offer')).toHaveCount(3)
+  await expect(page2.locator('.club-shop .shop-tile')).toHaveCount(10)
+  await page2.getByRole('button', { name: /Аметист/ }).click()
+  await expect(page2.locator('.club-sample')).toBeVisible()
   await expect(
-    page2.getByRole('button', { name: 'Купить Аметист' }),
+    page2.getByRole('button', { name: 'Купить и применить' }),
   ).toHaveCount(0)
   await page.goto(clubPath)
   await page2.goto(clubPath)

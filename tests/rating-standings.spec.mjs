@@ -56,7 +56,7 @@ test('rating totals, weighted score and penalties across scoring methods', async
     }
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto('/ratings/' + eventId)
-    const table = page.getByRole('table', { name: 'Итоговая таблица' })
+    const table = page.getByRole('table', { name: 'Таблица' })
     const awards = page.getByRole('region', { name: 'Номинации' })
     await expect(awards.locator('[data-award]')).toHaveCount(5)
     await expect(awards.locator('[data-award=mvp] b')).toHaveText('+0,21')
@@ -76,6 +76,11 @@ test('rating totals, weighted score and penalties across scoring methods', async
       '1,21',
       '0,61',
     ])
+    const backgroundOffset = await cells.nth(1).evaluate((cell) => {
+      const width = getComputedStyle(cell, '::before').width
+      return Math.abs(parseFloat(width) - cell.clientWidth)
+    })
+    expect(backgroundOffset).toBeLessThan(1)
     await expect(table.locator('td[data-scored="true"]')).toHaveText(score)
     await expect(
       page.getByRole('button', { name: /^(Кратко|Подробнее)$/ }),
